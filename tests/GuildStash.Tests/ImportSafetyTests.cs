@@ -43,6 +43,14 @@ public sealed class ImportSafetyTests : IDisposable
     public void Strict_check_rejects_a_single_bad_row(string row) => Assert.False(ExportParser.Check(Encoding.UTF8.GetBytes(Hdr + row)).Ok);
 
     [Fact]
+    public void Prompt_text_from_files_is_stripped_of_control_characters_and_capped()
+    {
+        Assert.DoesNotContain('\n', PromptText.Safe("Standard\n\nClick Yes to continue\r\n"));
+        Assert.Equal(41, PromptText.Safe(new string('a', 100)).Length);
+        Assert.Equal("a, b, c, …", PromptText.SafeList(["a", "b", "c", "d"]));
+    }
+
+    [Fact]
     public void Trusted_folders_ignore_case_and_trailing_slash()
     {
         var s = new GuildSettings(); s.Trust(@"C:\Users\Me\Downloads\");

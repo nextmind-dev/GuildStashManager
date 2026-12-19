@@ -309,7 +309,7 @@ public partial class MainWindow : Window
             if (_declinedFolders.Contains(folder)) return false;
             string D(DateTime? d) => d is { } t ? TimeZoneInfo.ConvertTimeFromUtc(t, _tz).ToString("yyyy-MM-dd HH:mm") : "?";
             var ask = MessageBox.Show(Loc.F("W folderze {0} znaleziono plik „{1}”, który wygląda na eksport historii stasha gildii ({2} wpisów, {3} – {4}, liga: {5}).\n\nZaimportować go?\n„Tak” – zaimportuje plik i zaufa temu folderowi: kolejne pliki w formacie eksportu GGG z tego folderu będą wczytywane automatycznie.\n„Nie” – pominie plik.",
-                Path.GetDirectoryName(path), Path.GetFileName(path), chk.Rows, D(chk.FirstUtc), D(chk.LastUtc), string.Join(", ", chk.Leagues)), AppInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Question);
+                PromptText.Safe(Path.GetDirectoryName(path), 120), PromptText.Safe(Path.GetFileName(path), 80), chk.Rows, D(chk.FirstUtc), D(chk.LastUtc), PromptText.SafeList(chk.Leagues)), AppInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (ask != MessageBoxResult.Yes) { _declinedFolders.Add(folder); return false; }
             _cfg.Trust(folder); _cfg.Save(_dir);
         }

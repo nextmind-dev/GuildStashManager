@@ -128,4 +128,20 @@ public static class ExportParser
     }
 }
 
+public static class PromptText
+{
+    /// <summary>Text taken from a file (league names, file names) is shown in a confirmation prompt: strip control characters/newlines and cap the length so it cannot fake extra prompt wording.</summary>
+    public static string Safe(string? s, int max = 40)
+    {
+        var t = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return t.Length <= max ? t : t[..max] + "…";
+    }
+
+    public static string SafeList(IEnumerable<string> items, int maxItems = 3, int max = 40)
+    {
+        var l = items.ToList();
+        return string.Join(", ", l.Take(maxItems).Select(x => Safe(x, max))) + (l.Count > maxItems ? ", …" : "");
+    }
+}
+
 public sealed record ExportCheck(bool Ok, string Reason, int Rows, DateTime? FirstUtc, DateTime? LastUtc, IReadOnlyList<string> Leagues);
