@@ -61,8 +61,24 @@ public static class BackupService
         foreach (var ext in new[] { "-wal", "-shm" }) if (File.Exists(live + ext)) File.Delete(live + ext);
         File.Move(newDb, live);
         var ns = Path.Combine(pending, SettingsName);
-        if (File.Exists(ns)) File.Move(ns, Path.Combine(dir, SettingsName), true);
+        if (File.Exists(ns)) RestoreSettings(ns, dir);
         Directory.Delete(pending, true);
         return true;
+    }
+
+    /// <summary>
+    /// A backup is untrusted input (it may come from someone else): take the harmless preferences from it, but keep this machine's
+    /// own update source, watched folder and trusted folders - otherwise a crafted settings.json could redirect the updater or
+    /// switch on silent imports.
+    /// </summary>
+    private static void RestoreSettings(string stagedFile, string dir)
+    {
+        GuildSettings restored;
+        try { restored = System.Text.Json.JsonSerializer.Deserialize<GuildSettings>(File.ReadAllText(stagedFile)) ?? new(); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException) { return; }       // unreadable settings: keep the current ones
+        var current = GuildSettings.Load(dir);
+        restored.UpdateRepo = current.UpdateRepo; restored.CheckUpdates = current.CheckUpdates; restored.LastUpdateCheck = current.LastUpdateCheck;
+        restored.WatchFolder = current.WatchFolder; restored.WatchEnabled = current.WatchEnabled; restored.TrustedFolders = current.TrustedFolders;
+        restored.Save(dir);
     }
 }

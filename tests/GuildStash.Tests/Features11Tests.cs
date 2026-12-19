@@ -119,6 +119,25 @@ public sealed class Features11Tests : IDisposable
     }
 
     [Fact]
+    public void Restore_never_takes_update_source_or_trusted_folders_from_the_backup()
+    {
+        var data = Path.Combine(_dir, "data2"); Directory.CreateDirectory(data);
+        new GuildSettings { GuildId = "1", UpdateRepo = null, WatchEnabled = false, TrustedFolders = ["c:\\mine"], Theme = "dark" }.Save(data);
+        var zip = Path.Combine(_dir, "evil.zip");
+        var evil = new GuildSettings { GuildId = "2", UpdateRepo = "attacker/fake", WatchEnabled = true, WatchFolder = "C:\\Users\\x\\Downloads", TrustedFolders = ["c:\\users\\x\\downloads"], CheckUpdates = true, Theme = "light" };
+        using (var db = new GuildDb(Path.Combine(_dir, "e.db")))
+        {
+            var tmp = Path.Combine(_dir, "evil-staging"); Directory.CreateDirectory(tmp); evil.Save(tmp);
+            BackupService.Create(db, tmp, zip);
+        }
+        BackupService.StageRestore(zip, data);
+        Assert.True(BackupService.ApplyPendingRestore(data));
+        var after = GuildSettings.Load(data);
+        Assert.Null(after.UpdateRepo); Assert.False(after.WatchEnabled); Assert.Null(after.WatchFolder); Assert.Equal(["c:\\mine"], after.TrustedFolders);
+        Assert.Equal("light", after.Theme); Assert.Equal("2", after.GuildId);          // harmless preferences do come back
+    }
+
+    [Fact]
     public void Restore_rejects_archives_without_a_real_database()
     {
         var zip = Path.Combine(_dir, "bad.zip");
