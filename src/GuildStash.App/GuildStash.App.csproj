@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\GuildStash.Core\GuildStash.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>GuildStash</AssemblyName>
+    <ApplicationIcon>Assets\helpers-of-exile.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+
+    <!-- release identity: bump Version for every release (the updater compares it with the GitHub tag) -->
+    <Version>1.0.0</Version>
+    <Product>Guild Stash Manager</Product>
+    <Company>HelpersOfExile</Company>
+    <Copyright>Copyright (c) 2026 HelpersOfExile</Copyright>
+
+    <!-- one self-contained EXE: no .NET runtime to install, native SQLite is bundled inside -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup><Resource Include="Assets\helpers-of-exile.ico" /></ItemGroup>
+</Project>
