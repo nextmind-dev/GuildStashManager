@@ -133,7 +133,11 @@ public static class PromptText
     /// <summary>Text taken from a file (league names, file names) is shown in a confirmation prompt: strip control characters/newlines and cap the length so it cannot fake extra prompt wording.</summary>
     public static string Safe(string? s, int max = 40)
     {
-        var t = new string((s ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        // drop control, format (bidi overrides, zero-width), line/paragraph separators, private-use and lone surrogates
+        static bool Bad(char c) => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
+            or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
+            or System.Globalization.UnicodeCategory.PrivateUse or System.Globalization.UnicodeCategory.OtherNotAssigned || char.IsSurrogate(c);
+        var t = new string((s ?? "").Where(c => !Bad(c)).ToArray()).Trim();
         return t.Length <= max ? t : t[..max] + "…";
     }
 

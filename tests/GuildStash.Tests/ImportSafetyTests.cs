@@ -46,6 +46,7 @@ public sealed class ImportSafetyTests : IDisposable
     public void Prompt_text_from_files_is_stripped_of_control_characters_and_capped()
     {
         Assert.DoesNotContain('\n', PromptText.Safe("Standard\n\nClick Yes to continue\r\n"));
+        Assert.Equal("ab", PromptText.Safe("a\u202Eb\u200B\u2028"));      // bidi override, zero-width, line separator
         Assert.Equal(41, PromptText.Safe(new string('a', 100)).Length);
         Assert.Equal("a, b, c, …", PromptText.SafeList(["a", "b", "c", "d"]));
     }
