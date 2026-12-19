@@ -47,6 +47,7 @@ public sealed class MemberStats
     public long AddUnits, RemoveUnits;
     public int TookOthersOps, TookOwnOps, TookUnknownOps;     // removals split by whose item they were
     public long TookOthersUnits;
+    public int AssumedUnitOps;                                 // rows without a count in the log, counted as 1 piece: sums are a lower bound
     public DateTime? LastActivityUtc;
     public List<ItemTotal> TopAdded { get; init; } = [];
     public List<ItemTotal> TopRemoved { get; init; } = [];
@@ -71,6 +72,7 @@ public static class StatsCalculator
             foreach (var v in g)
             {
                 var o = v.Op; s.Ops.Add(v);
+                if (v.UnitsAssumed && o.Action != OpAction.Modified) s.AssumedUnitOps++;
                 if (o.TimeUtc is { } t && (s.LastActivityUtc == null || t > s.LastActivityUtc)) s.LastActivityUtc = t;
                 if (v.Flow?.InternalMove == true) s.MoveOps++;
                 switch (o.Action)
@@ -139,6 +141,28 @@ public sealed class AlertThresholds
     public int BurstMinutes { get; set; } = 10;
     public double TakeToGiveRatio { get; set; } = 3.0;       // removed units vs added units
     public long TakeMinUnits { get; set; } = 50;
+
+    /// <summary>Same rules with every limit multiplied - used for players who legitimately move a lot (e.g. officers).</summary>
+    public AlertThresholds Scaled(double factor) => new()
+    {
+        MassRemoveOpsPerDay = (int)Math.Ceiling(MassRemoveOpsPerDay * factor), LargeStackRemoveUnits = (long)Math.Ceiling(LargeStackRemoveUnits * factor),
+        TookOthersPerDay = (int)Math.Ceiling(TookOthersPerDay * factor), BurstOps = (int)Math.Ceiling(BurstOps * factor), BurstMinutes = BurstMinutes,
+        TakeToGiveRatio = TakeToGiveRatio * factor, TakeMinUnits = (long)Math.Ceiling(TakeMinUnits * factor),
+    };
+}
+
+public enum AlertMode { Normal, Relaxed, Muted }
+
+/// <summary>Admin-defined note about a player: a free-text label and how strictly alerts treat them. Muting can expire.</summary>
+public sealed class PlayerRule
+{
+    public string Label { get; set; } = "";
+    public AlertMode Mode { get; set; } = AlertMode.Normal;
+    public string MutedUntil { get; set; } = "";            // yyyy-MM-dd (local date, inclusive); empty = until changed
+
+    public bool IsMuted(DateTime localToday) =>
+        Mode == AlertMode.Muted && (MutedUntil.Length == 0 || !DateTime.TryParse(MutedUntil, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var u) || localToday.Date <= u.Date);
+    public bool IsEmpty => Label.Length == 0 && Mode == AlertMode.Normal;
 }
 
 public enum AlertKind { MassRemoval, LargeStackRemoval, TookOthersMass, ActivityBurst, HighTakeRatio }
@@ -148,6 +172,22 @@ public sealed record Alert(string Id, AlertKind Kind, string Account, string Des
 
 public static class AlertEngine
 {
+    public const double RelaxedFactor = 3;
+
+    /// <summary>Alerts after applying per-player rules: muted players produce none, relaxed players are checked against higher limits.</summary>
+    public static List<Alert> Detect(IReadOnlyList<FlowOp> ops, AlertThresholds th, TimeZoneInfo tz, IReadOnlyDictionary<string, PlayerRule> rules, DateTime nowUtc)
+    {
+        if (rules.Count == 0) return Detect(ops, th, tz);
+        var today = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, tz).Date;
+        PlayerRule? Rule(string acc) => rules.GetValueOrDefault(acc.ToLowerInvariant());
+        var special = ops.Select(o => o.Op.Account).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(a => Rule(a) is { } r && (r.Mode == AlertMode.Relaxed || r.IsMuted(today))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = Detect(ops.Where(o => !special.Contains(o.Op.Account)).ToList(), th, tz);
+        var relaxed = special.Where(a => Rule(a)!.Mode == AlertMode.Relaxed).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (relaxed.Count > 0) result.AddRange(Detect(ops.Where(o => relaxed.Contains(o.Op.Account)).ToList(), th.Scaled(RelaxedFactor), tz));
+        return result.OrderByDescending(a => a.WhenUtc).ToList();
+    }
+
     public static List<Alert> Detect(IReadOnlyList<FlowOp> ops, AlertThresholds th, TimeZoneInfo tz)
     {
         var alerts = new List<Alert>();

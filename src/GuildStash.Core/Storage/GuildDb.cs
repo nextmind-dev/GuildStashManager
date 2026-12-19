@@ -213,6 +213,13 @@ public sealed class GuildDb : IDisposable
         c.ExecuteNonQuery();
     }
 
+    /// <summary>Consistent copy of the live database (safe while the app is using it).</summary>
+    public void BackupTo(string path)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        using var c = _c.CreateCommand(); c.CommandText = "VACUUM INTO $p"; c.Parameters.AddWithValue("$p", path); c.ExecuteNonQuery();
+    }
+
     public void Dispose() { SqliteConnection.ClearPool(_c); _c.Dispose(); }
 }
 

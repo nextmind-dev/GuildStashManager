@@ -20,6 +20,17 @@ public sealed class GuildSettings
     public string LastReminderDate { get; set; } = "";
     public double AssumedUtcOffsetHours { get; set; }   // how to read CSV timestamps that carry no zone
     public AlertThresholds Alerts { get; set; } = new();
+    public string Theme { get; set; } = "dark";          // dark | light
+    /// <summary>Per-player labels and alert modes, keyed by lower-case account name.</summary>
+    public Dictionary<string, PlayerRule> PlayerRules { get; set; } = [];
+
+    public PlayerRule? RuleFor(string account) => PlayerRules.GetValueOrDefault(account.ToLowerInvariant());
+    public string LabelFor(string account) => RuleFor(account)?.Label ?? "";
+    public void SetRule(string account, PlayerRule rule)
+    {
+        var k = account.ToLowerInvariant();
+        if (rule.IsEmpty) PlayerRules.Remove(k); else PlayerRules[k] = rule;
+    }
 
     /// <summary>Accepts a bare ID or the whole address of the guild page and keeps only the numeric ID.</summary>
     public static string ExtractGuildId(string? text)

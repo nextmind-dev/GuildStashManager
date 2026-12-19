@@ -6,25 +6,27 @@ See **who put what into the guild stash and who took what out** – without spre
 Download the stash history CSV from the official Path of Exile site, drop it into the program, and get:
 
 - a **history** of every deposit/withdrawal (search, filters, colour-coded) with *whose item was taken*,
-- **member statistics**: units deposited, withdrawn, balance – per day, week, month or the whole league,
+- **member statistics**: units deposited, withdrawn, balance – per day, week, month or the whole league, with an **activity chart** and a **comparison with the previous period** of the same length,
 - **rankings** and a **per-player breakdown** ("what exactly did this player take?"),
-- **alerts** with configurable thresholds – only *flags for manual review*, never accusations; mark them reviewed and add notes,
-- **reports** (daily, weekly, player, tab, suspicious) as CSV and as text ready to paste into Discord – nothing is ever published automatically,
+- **alerts** with configurable thresholds – only *flags for manual review*, never accusations; mark them reviewed and add notes; give players a **label** (officer, new, alt) and **relax or mute** alerts for them (optionally until a date),
+- **reports** (daily, weekly, player, tab, suspicious) as CSV, as an **Excel workbook** and as text ready to paste into Discord – nothing is ever published automatically,
 - an **end-of-day reminder** and automatic import of new CSV files from your Downloads folder,
-- **Polish and English** interface, dark theme, one-click updates.
+- **one-click backup and restore**, **Polish and English** interface, **dark and light theme**, one-click updates.
 
 ## Screenshots
 
 *(Demo data with made-up player names.)*
 
-![Summary – counters, player ranking and a Discord-ready daily report](docs/screenshots/summary.png)
+![Summary – counters, activity chart, player ranking and a Discord-ready daily report](docs/screenshots/summary.png)
 
 | | |
 |---|---|
-| ![Members – per-player balance and what exactly they deposited/withdrew](docs/screenshots/members.png) | ![History – colour-coded operations with the owner of the withdrawn item](docs/screenshots/history.png) |
+| ![Members – labels, per-player balance and what exactly they deposited/withdrew](docs/screenshots/members.png) | ![History – colour-coded operations with the owner of the withdrawn item](docs/screenshots/history.png) |
 | ![Alerts – flags for manual review, never accusations](docs/screenshots/alerts.png) | ![Settings – guild ID, language, daily reminder and folder watching](docs/screenshots/settings.png) |
 
-![Import history – every import can be undone](docs/screenshots/import-history.png)
+![Import history, backup and restore – every import can be undone](docs/screenshots/import-history.png)
+
+![The same Summary in the light theme](docs/screenshots/summary-light.png)
 
 ## Install
 
@@ -67,6 +69,7 @@ All data stays on your computer in `%APPDATA%\GuildStash` (database, settings, `
 ```powershell
 dotnet test tests\GuildStash.Tests
 powershell -File tools\release.ps1      # tests + single-file EXE + SHA-256 + zip in .\release
+powershell -File tools\ui-smoke.ps1     # starts the built EXE off-screen (no focus, safe while gaming) and checks the main views via UI Automation
 ```
 
 .NET 8 SDK, Windows (WPF). `Core` (parsing, storage, analysis, reports, updater) has no UI dependencies and is covered by tests. To translate the program, add entries to `src\GuildStash.Core\Loc.En.cs` style tables (the Polish text is the key).
@@ -90,6 +93,8 @@ Not affiliated with, endorsed by or connected to Grinding Gear Games. *Path of E
 **Twoje dane pochodzą tylko od Ciebie:** program **nigdy nie pobiera żadnych plików CSV – ani z GitHuba, ani od GGG, ani znikąd.** Wczytuje wyłącznie eksporty, które sam pobrałeś ze strony Path of Exile i wrzuciłeś do okna, wskazałeś przyciskiem lub zostawiłeś w obserwowanym folderze. Import automatyczny przyjmuje tylko plik w dokładnym formacie eksportu GGG, a pierwszy plik z nowego folderu wymaga Twojego potwierdzenia. Każdy import widać w *Ustawienia → Historia importów* i można go **cofnąć** jednym kliknięciem.
 
 **Prywatność:** dane zostają na Twoim komputerze (`%APPDATA%\GuildStash`). Jedyne połączenie to opcjonalne sprawdzenie aktualizacji z `github.com` (bez wysyłania danych) – pobiera wyłącznie nowy plik programu, nigdy dane.
+
+**Nowości w 1.1:** wykres aktywności i porównanie z poprzednim okresem, etykiety graczy oraz łagodzenie/wyciszanie alertów, eksport do Excela, kopia zapasowa i przywracanie jednym plikiem, jasny motyw.
 
 **Aktualizacje:** *Ustawienia → O programie i aktualizacje → Sprawdź aktualizacje*; nowa wersja jest pobierana, weryfikowana sumą SHA-256 i instalowana jednym kliknięciem.
 
