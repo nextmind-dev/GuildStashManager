@@ -24,6 +24,6 @@ public sealed class GuildOp
 }
 
 public sealed record ImportResult(string File, int RowsRead, int RowsInserted, int RowsDuplicate, int RowsSkipped,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings, int RowsConflict = 0);
 
 public sealed class ImportException(string message) : Exception(message);

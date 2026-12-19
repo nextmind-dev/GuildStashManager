@@ -13,6 +13,19 @@ Download the stash history CSV from the official Path of Exile site, drop it int
 - an **end-of-day reminder** and automatic import of new CSV files from your Downloads folder,
 - **Polish and English** interface, dark theme, one-click updates.
 
+## Screenshots
+
+*(Demo data with made-up player names.)*
+
+![Summary – counters, player ranking and a Discord-ready daily report](docs/screenshots/summary.png)
+
+| | |
+|---|---|
+| ![Members – per-player balance and what exactly they deposited/withdrew](docs/screenshots/members.png) | ![History – colour-coded operations with the owner of the withdrawn item](docs/screenshots/history.png) |
+| ![Alerts – flags for manual review, never accusations](docs/screenshots/alerts.png) | ![Settings – guild ID, language, daily reminder and folder watching](docs/screenshots/settings.png) |
+
+![Import history – every import can be undone](docs/screenshots/import-history.png)
+
 ## Install
 
 1. Download `GuildStash-v…-win-x64.zip` from the **Releases** page and unzip it anywhere (or just download `GuildStash.exe`).
@@ -24,7 +37,16 @@ Download the stash history CSV from the official Path of Exile site, drop it int
 1. **Settings → Guild ID**: paste the address of your guild page (`https://www.pathofexile.com/guild/profile/<ID>`) – the ID is extracted for you. (On the first start there is a box for this on the welcome screen.)
 2. Click **Guild history (GGG site)**, sign in on the official site, pick a date range and press **Download CSV**.
 3. Drag the file onto the program window (or press **Import CSV…**). Importing overlapping exports is safe – duplicates are skipped, genuinely identical operations are kept.
-4. Optional but recommended: **Settings → Use the Downloads folder** – from then on new exports are imported automatically, and **⟳ Refresh** loads anything you downloaded while the program was closed. Turn on the **daily reminder** (and "start with Windows") to get nudged at the end of the day.
+4. Optional but recommended: **Settings → Use the Downloads folder** – from then on new exports you downloaded are imported automatically, and **⟳ Refresh** loads anything you downloaded while the program was closed. Turn on the **daily reminder** (and "start with Windows") to get nudged at the end of the day.
+
+### Your data comes only from you
+
+The program **never downloads, fetches or syncs any CSV – not from GitHub, not from GGG, not from anywhere.** The only files it ever reads are the exports *you* downloaded from the official Path of Exile site and either dropped into the window, picked with *Import CSV…*, or left in a folder you chose to watch. To keep even the automatic path safe:
+
+- Files found automatically must match the **exact layout of the official GGG export** (`Date, Id, League, Account, Action, Stash, Item, X, Y`, numeric ids, ISO-UTC dates). Any other CSV in that folder is ignored.
+- The **first** export found in a new folder is shown to you (entry count, date range, league) and imported only after you confirm; the folder is then remembered. Say *No* and nothing is imported.
+- Every import is listed under **Settings → Import history** and can be **undone** with one click (its operations and review notes are removed; the file can be imported again). In *History*, hovering a row shows which file it came from.
+- If a file reuses an entry id with different content, both versions are kept and you get a warning – a forged or damaged file can never silently hide genuine rows.
 
 ## What the program does *not* do
 
@@ -34,7 +56,7 @@ Download the stash history CSV from the official Path of Exile site, drop it int
 
 ## Privacy
 
-All data stays on your computer in `%APPDATA%\GuildStash` (database, settings, `crash.log`). The only network use is the optional once-a-day update check, which talks to `github.com` only and sends no data except a generic program name and version. Member account names are stored locally – handle exports and reports with the same care as your guild's other member data.
+All data stays on your computer in `%APPDATA%\GuildStash` (database, settings, `crash.log`). The only network use is the optional update check, which talks to `github.com` only, sends no data except a generic program name and version, and can only ever fetch a new **program** (`GuildStash.exe` + its checksum) – never your data. Member account names are stored locally – handle exports and reports with the same care as your guild's other member data.
 
 ## Updates
 
@@ -65,7 +87,9 @@ Not affiliated with, endorsed by or connected to Grinding Gear Games. *Path of E
 
 **Czego program nie robi:** nie pobiera historii sam – GGG nie ma do tego API, a jedyny automat wymagałby ciasteczka sesji lub hasła, o które program celowo nie prosi. Nie oskarża nikogo o kradzież – alerty to tylko flagi. Ilości pochodzą z logu (wpisy bez liczby to 1 szt.; częściowe wyciągnięcia ze stosu widać jako „zmiana stosu”).
 
-**Prywatność:** dane zostają na Twoim komputerze (`%APPDATA%\GuildStash`). Jedyne połączenie to opcjonalne, codzienne sprawdzenie aktualizacji z `github.com` (bez wysyłania danych).
+**Twoje dane pochodzą tylko od Ciebie:** program **nigdy nie pobiera żadnych plików CSV – ani z GitHuba, ani od GGG, ani znikąd.** Wczytuje wyłącznie eksporty, które sam pobrałeś ze strony Path of Exile i wrzuciłeś do okna, wskazałeś przyciskiem lub zostawiłeś w obserwowanym folderze. Import automatyczny przyjmuje tylko plik w dokładnym formacie eksportu GGG, a pierwszy plik z nowego folderu wymaga Twojego potwierdzenia. Każdy import widać w *Ustawienia → Historia importów* i można go **cofnąć** jednym kliknięciem.
+
+**Prywatność:** dane zostają na Twoim komputerze (`%APPDATA%\GuildStash`). Jedyne połączenie to opcjonalne sprawdzenie aktualizacji z `github.com` (bez wysyłania danych) – pobiera wyłącznie nowy plik programu, nigdy dane.
 
 **Aktualizacje:** *Ustawienia → O programie i aktualizacje → Sprawdź aktualizacje*; nowa wersja jest pobierana, weryfikowana sumą SHA-256 i instalowana jednym kliknięciem.
 

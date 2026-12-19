@@ -152,6 +152,7 @@
       </Style></Setter.Value></Setter>
     </Style>
     <Style x:Key="HistRow" TargetType="DataGridRow">
+      <Setter Property="ToolTip" Value="{Binding SourceTip}"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Kind}" Value="Added"><Setter Property="Background" Value="#16301F"/></DataTrigger>
         <DataTrigger Binding="{Binding Kind}" Value="Removed"><Setter Property="Background" Value="#3A1C21"/></DataTrigger>
@@ -403,7 +404,7 @@
             <CheckBox x:Name="StartupCheck" Content="Uruchamiaj program z Windows (zminimalizowany), żeby przypomnienie zawsze działało" Margin="0,0,0,18" Click="OnStartupToggle"/>
             <TextBlock Text="Automatyczny import" Style="{StaticResource H2}"/>
             <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,6"
-                       Text="Gdy włączone, program sam wczyta każdy nowy plik CSV z historią gildii, który pojawi się w wybranym folderze (np. Pobrane). Inne pliki CSV są ignorowane."/>
+                       Text="Gdy włączone, program sam wczyta nowy plik CSV z historią gildii, który pojawi się w wybranym folderze (np. Pobrane) – ale tylko w dokładnym formacie eksportu GGG i dopiero po Twoim jednorazowym potwierdzeniu dla tego folderu. Inne pliki CSV są ignorowane."/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
               <CheckBox x:Name="WatchCheck" Content="Obserwuj folder pobierania" VerticalAlignment="Center" Margin="0,0,12,0" Click="OnWatchToggle"/>
               <Button Content="Wybierz folder…" Style="{StaticResource Btn}" Click="OnPickFolder"/>
@@ -413,6 +414,19 @@
             <TextBlock Text="Dane" Style="{StaticResource H2}"/>
             <TextBlock x:Name="DataInfo" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
             <Button Content="Otwórz folder danych" Style="{StaticResource Btn}" Click="OnOpenDataFolder" HorizontalAlignment="Left" Margin="0,0,0,18"/>
+            <TextBlock Text="Historia importów" Style="{StaticResource H2}"/>
+            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,6"
+                       Text="Program nigdy nie pobiera danych z internetu – wczytuje tylko pliki CSV, które sam pobierzesz ze strony Path of Exile i wskażesz (lub potwierdzisz). Każdy import możesz cofnąć: usuwa to operacje dodane przez ten plik. Jeśli późniejszy plik zawierał te same wpisy, zaimportuj go ponownie."/>
+            <DataGrid x:Name="ImportGrid" Height="150" SelectionMode="Single" Margin="0,0,0,6">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Kiedy" Binding="{Binding When}" Width="130"/>
+                <DataGridTextColumn Header="Plik" Binding="{Binding File}" Width="*"/>
+                <DataGridTextColumn Header="Wpisów" Binding="{Binding Rows}" Width="70"/>
+                <DataGridTextColumn Header="Nowych" Binding="{Binding Inserted}" Width="70"/>
+                <DataGridTextColumn Header="Uwagi" Binding="{Binding State}" Width="170"/>
+              </DataGrid.Columns>
+            </DataGrid>
+            <Button Content="↩ Cofnij zaznaczony import" Style="{StaticResource Btn}" Click="OnUndoImport" HorizontalAlignment="Left" Margin="0,0,0,18"/>
             <TextBlock Text="O programie i aktualizacje" Style="{StaticResource H2}"/>
             <TextBlock Text="Guild Stash Manager – stworzony przez gildię HelpersOfExile (Path of Exile 2)" TextWrapping="Wrap"/>
             <TextBlock x:Name="VersionText" Foreground="{StaticResource Muted}" Margin="0,2,0,8"/>

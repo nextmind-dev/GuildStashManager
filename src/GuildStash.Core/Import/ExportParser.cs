@@ -25,6 +25,36 @@ public static class ExportParser
         ["y"] = ["y", "posy", "ypos", "positiony"],
     };
 
+    private static readonly string[] GggHeader = ["date", "id", "league", "account", "action", "stash", "item", "x", "y"];
+
+    /// <summary>
+    /// Strict signature of the official guild stash-history export (exact header, numeric entry ids, ISO-UTC dates, known
+    /// actions). Anything that automatically picks up files (watched folder, start-up scan) must pass this; a manual
+    /// import of a file the admin chose is allowed to be more lenient.
+    /// </summary>
+    public static ExportCheck Check(byte[] bytes)
+    {
+        static ExportCheck Fail(string why) => new(false, why, 0, null, null, []);
+        if (bytes.Length == 0 || bytes.Length > 64 * 1024 * 1024) return Fail("size");
+        List<string[]> rows;
+        try { rows = CsvText.Parse(CsvText.Decode(bytes), ','); } catch (Exception) { return Fail("unreadable"); }
+        if (rows.Count < 2) return Fail("no data rows");
+        if (!rows[0].Select(h => h.Trim().ToLowerInvariant()).SequenceEqual(GggHeader)) return Fail("header");
+        DateTime? first = null, last = null; var leagues = new SortedSet<string>(StringComparer.OrdinalIgnoreCase); int n = 0;
+        foreach (var r in rows.Skip(1))
+        {
+            if (r.All(string.IsNullOrWhiteSpace)) continue;
+            if (r.Length != GggHeader.Length) return Fail("columns");
+            if (r[1].Length == 0 || !r[1].All(char.IsAsciiDigit)) return Fail("id");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(r[0], @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$") ||
+                !DateTime.TryParse(r[0], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t)) return Fail("date");
+            if (!r[4].Trim().ToLowerInvariant().Equals("added") && !r[4].Trim().ToLowerInvariant().Equals("removed") && !r[4].Trim().ToLowerInvariant().Equals("modified")) return Fail("action");
+            if (r[3].Trim().Length == 0 || r[6].Trim().Length == 0) return Fail("empty");
+            first = first == null || t < first ? t : first; last = last == null || t > last ? t : last; leagues.Add(r[2].Trim()); n++;
+        }
+        return n == 0 ? Fail("no data rows") : new ExportCheck(true, "", n, first, last, leagues.ToList());
+    }
+
     public static (List<GuildOp> Ops, int Skipped, List<string> Warnings) Parse(byte[] bytes, string fileName, ImportOptions opt)
     {
         var text = CsvText.Decode(bytes);
@@ -97,3 +127,5 @@ public static class ExportParser
         return sb.ToString().Replace("ł", "l");
     }
 }
+
+public sealed record ExportCheck(bool Ok, string Reason, int Rows, DateTime? FirstUtc, DateTime? LastUtc, IReadOnlyList<string> Leagues);

@@ -8,6 +8,8 @@ public sealed class GuildSettings
     public string GuildId { get; set; } = "";          // each guild enters its own ID; data of different guilds is kept apart
     public string Language { get; set; } = "auto";     // auto | pl | en
     public bool CheckUpdates { get; set; } = true;
+    /// <summary>Folders the admin confirmed once; only there are GGG-format exports imported without asking again.</summary>
+    public List<string> TrustedFolders { get; set; } = [];
     public string LastUpdateCheck { get; set; } = "";
     public string? UpdateRepo { get; set; }            // "owner/name" override of AppInfo.UpdateRepo (for forks)
     public string? League { get; set; }
@@ -25,6 +27,10 @@ public sealed class GuildSettings
         var m = System.Text.RegularExpressions.Regex.Match(text ?? "", @"\d{6,}");
         return m.Success ? m.Value : (text ?? "").Trim();
     }
+
+    public static string NormalizeFolder(string path) => Path.GetFullPath(path).TrimEnd('\\', '/').ToLowerInvariant();
+    public bool IsTrusted(string folder) => TrustedFolders.Contains(NormalizeFolder(folder));
+    public void Trust(string folder) { var n = NormalizeFolder(folder); if (!TrustedFolders.Contains(n)) TrustedFolders.Add(n); }
 
     public static string DefaultDir => Environment.GetEnvironmentVariable("GUILDSTASH_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GuildStash");
     public static GuildSettings Load(string dir)

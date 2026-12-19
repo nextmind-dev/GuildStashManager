@@ -1,9 +1,14 @@
+using System.Security.Cryptography;
+using System.Text;
 using GuildStash.Core.Import;
 using Microsoft.Data.Sqlite;
 
 namespace GuildStash.Core.Storage;
 
 public sealed record Review(string OpKey, bool Reviewed, string Note);
+
+/// <summary>One imported file. <see cref="Undoable"/> is false for imports made before undo existed (their rows carry no import id).</summary>
+public sealed record ImportRecord(long Id, string File, DateTime AtUtc, int Rows, int Inserted, bool Undoable);
 
 /// <summary>Local SQLite history. Per-guild/league separation is by columns; the same file survives restarts.</summary>
 public sealed class GuildDb : IDisposable
@@ -28,6 +33,7 @@ public sealed class GuildDb : IDisposable
             CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, hash TEXT, guild TEXT, at TEXT, rows INTEGER, inserted INTEGER);
             """);
         try { Exec("ALTER TABLE ops ADD COLUMN sid TEXT NOT NULL DEFAULT ''"); } catch (SqliteException) { /* column already exists */ }
+        try { Exec("ALTER TABLE ops ADD COLUMN imp INTEGER NULL"); } catch (SqliteException) { /* column already exists */ }
     }
 
     private void Exec(string sql) { using var cmd = _c.CreateCommand(); cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
@@ -36,7 +42,7 @@ public sealed class GuildDb : IDisposable
     /// Overlap-safe insert: for each fingerprint the DB ends up with max(existing, inCurrentFile) rows, so re-importing
     /// an overlapping export adds nothing, while genuinely repeated identical operations inside one file are all kept.
     /// </summary>
-    public ImportResult Import(string file, IReadOnlyList<GuildOp> ops, int skipped, IReadOnlyList<string> warnings)
+    public ImportResult Import(string file, IReadOnlyList<GuildOp> ops, int skipped, IReadOnlyList<string> warnings, long importId = 0)
     {
         using var tx = _c.BeginTransaction();
         int inserted = 0;
@@ -48,30 +54,98 @@ public sealed class GuildDb : IDisposable
             using var rd = q.ExecuteReader();
             while (rd.Read()) existing[rd.GetString(0)] = rd.GetInt32(1);
         }
+        // content of already stored id-keyed rows: an id seen again must describe the same operation, otherwise it is a conflict
+        var storedContent = new Dictionary<string, string>();
+        using (var q = _c.CreateCommand())
+        {
+            q.Transaction = tx; q.CommandText = "SELECT fp, ticks, account, action, item FROM ops WHERE guild=$g AND sid<>''"; q.Parameters.AddWithValue("$g", guild);
+            using var rd = q.ExecuteReader();
+            while (rd.Read()) storedContent[rd.GetString(0)] = $"{(rd.IsDBNull(1) ? null : rd.GetInt64(1))}|{rd.GetString(2).ToLowerInvariant()}|{rd.GetInt32(3)}|{rd.GetString(4).ToLowerInvariant()}";
+        }
         using var ins = _c.CreateCommand();
         ins.Transaction = tx;
-        ins.CommandText = "INSERT OR IGNORE INTO ops(key,fp,guild,league,ticks,exact,account,stash,item,qty,qty_approx,action,x,y,source,sid) VALUES($key,$fp,$g,$l,$t,$e,$a,$s,$i,$q,$qa,$ac,$x,$y,$src,$sid)";
-        foreach (var p in new[] { "$key", "$fp", "$g", "$l", "$t", "$e", "$a", "$s", "$i", "$q", "$qa", "$ac", "$x", "$y", "$src", "$sid" }) ins.Parameters.Add(new SqliteParameter(p, null));
+        ins.CommandText = "INSERT OR IGNORE INTO ops(key,fp,guild,league,ticks,exact,account,stash,item,qty,qty_approx,action,x,y,source,sid,imp) VALUES($key,$fp,$g,$l,$t,$e,$a,$s,$i,$q,$qa,$ac,$x,$y,$src,$sid,$imp)";
+        foreach (var p in new[] { "$key", "$fp", "$g", "$l", "$t", "$e", "$a", "$s", "$i", "$q", "$qa", "$ac", "$x", "$y", "$src", "$sid", "$imp" }) ins.Parameters.Add(new SqliteParameter(p, null));
+        void Insert(GuildOp o)
+        {
+            Set(ins, "$key", o.Key); Set(ins, "$fp", o.Fingerprint); Set(ins, "$g", o.GuildId); Set(ins, "$l", o.League);
+            Set(ins, "$t", o.TimeUtc?.Ticks); Set(ins, "$e", o.HasExactTime ? 1 : 0); Set(ins, "$a", o.Account); Set(ins, "$s", o.Stash);
+            Set(ins, "$i", o.Item); Set(ins, "$q", o.Quantity); Set(ins, "$qa", o.QuantityApprox ? 1 : 0); Set(ins, "$ac", (int)o.Action);
+            Set(ins, "$x", o.X); Set(ins, "$y", o.Y); Set(ins, "$src", o.SourceFile); Set(ins, "$sid", o.SourceId); Set(ins, "$imp", importId == 0 ? null : importId);
+            inserted += ins.ExecuteNonQuery();
+        }
+        int conflicts = 0; var seenConflict = new HashSet<string>();
         foreach (var grp in ops.GroupBy(o => o.Fingerprint))
         {
+            if (grp.Key.StartsWith("id:"))
+            {
+                // id-keyed rows are unique by definition; the same id with other content is kept apart and reported, never silently merged
+                var primary = storedContent.GetValueOrDefault(grp.Key);
+                foreach (var o in grp)
+                {
+                    var c = Content(o);
+                    if (primary == null) { primary = c; o.Key = o.Fingerprint + "#1"; Insert(o); continue; }
+                    if (c == primary) continue;
+                    var cfp = grp.Key + "~x" + Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(c)))[..8];
+                    if (existing.ContainsKey(cfp) || !seenConflict.Add(cfp)) continue;
+                    o.Fingerprint = cfp; o.Key = cfp + "#1"; conflicts++; Insert(o);
+                }
+                continue;
+            }
             var have = existing.GetValueOrDefault(grp.Key);
             int n = 0;
             foreach (var o in grp)
             {
-                if (n++ < have || (grp.Key.StartsWith("id:") && n > 1)) continue;   // id-keyed rows are unique by definition
-                o.Key = $"{o.Fingerprint}#{n}";
-                Set(ins, "$key", o.Key); Set(ins, "$fp", o.Fingerprint); Set(ins, "$g", o.GuildId); Set(ins, "$l", o.League);
-                Set(ins, "$t", o.TimeUtc?.Ticks); Set(ins, "$e", o.HasExactTime ? 1 : 0); Set(ins, "$a", o.Account); Set(ins, "$s", o.Stash);
-                Set(ins, "$i", o.Item); Set(ins, "$q", o.Quantity); Set(ins, "$qa", o.QuantityApprox ? 1 : 0); Set(ins, "$ac", (int)o.Action);
-                Set(ins, "$x", o.X); Set(ins, "$y", o.Y); Set(ins, "$src", o.SourceFile); Set(ins, "$sid", o.SourceId);
-                inserted += ins.ExecuteNonQuery();
+                if (n++ < have) continue;
+                o.Key = $"{o.Fingerprint}#{n}"; Insert(o);
             }
         }
         tx.Commit();
-        return new ImportResult(file, ops.Count + skipped, inserted, ops.Count - inserted, skipped, warnings);
+        var warn = conflicts == 0 ? warnings : [.. warnings, Loc.F("{0} wpisów ma to samo ID co istniejące, ale inną treść – zachowano oba (sprawdź je ręcznie).", conflicts)];
+        return new ImportResult(file, ops.Count + skipped, inserted, ops.Count - inserted, skipped, warn, conflicts);
     }
 
+    private static string Content(GuildOp o) => $"{o.TimeUtc?.Ticks}|{o.Account.ToLowerInvariant()}|{(int)o.Action}|{o.Item.ToLowerInvariant()}";
+
     private static void Set(SqliteCommand c, string name, object? v) => c.Parameters[name].Value = v ?? DBNull.Value;
+
+    /// <summary>Registers an import before its rows are inserted, so every row can carry the id needed to undo it later.</summary>
+    public long BeginImport(string file, string hash, string guild)
+    {
+        RecordImport(file, hash, guild, 0, 0);
+        using var c = _c.CreateCommand(); c.CommandText = "SELECT last_insert_rowid()";
+        return (long)c.ExecuteScalar()!;
+    }
+
+    public void FinishImport(long id, int rows, int inserted)
+    {
+        using var c = _c.CreateCommand(); c.CommandText = "UPDATE imports SET rows=$r, inserted=$i WHERE id=$id";
+        c.Parameters.AddWithValue("$r", rows); c.Parameters.AddWithValue("$i", inserted); c.Parameters.AddWithValue("$id", id); c.ExecuteNonQuery();
+    }
+
+    public List<ImportRecord> Imports(string guild, int take = 30)
+    {
+        using var c = _c.CreateCommand();
+        c.CommandText = "SELECT i.id, i.file, i.at, i.rows, i.inserted, (SELECT COUNT(*) FROM ops o WHERE o.imp = i.id) FROM imports i WHERE i.guild=$g ORDER BY i.id DESC LIMIT $n";
+        c.Parameters.AddWithValue("$g", guild); c.Parameters.AddWithValue("$n", take);
+        using var r = c.ExecuteReader(); var list = new List<ImportRecord>();
+        while (r.Read())
+            list.Add(new ImportRecord(r.GetInt64(0), r.GetString(1), DateTime.Parse(r.GetString(2), null, System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime(),
+                r.GetInt32(3), r.GetInt32(4), r.GetInt32(4) == 0 || r.GetInt32(5) > 0));
+        return list;
+    }
+
+    /// <summary>Removes the operations added by one import (and their review notes) and forgets the file, so it can be imported again.</summary>
+    public int UndoImport(long importId)
+    {
+        using var tx = _c.BeginTransaction();
+        int Run(string sql) { using var c = _c.CreateCommand(); c.Transaction = tx; c.CommandText = sql; c.Parameters.AddWithValue("$id", importId); return c.ExecuteNonQuery(); }
+        Run("DELETE FROM reviews WHERE op_key IN (SELECT key FROM ops WHERE imp=$id)");
+        var removed = Run("DELETE FROM ops WHERE imp=$id");
+        Run("DELETE FROM imports WHERE id=$id");
+        tx.Commit();
+        return removed;
+    }
 
     public void RecordImport(string file, string hash, string guild, int rows, int inserted)
     {
@@ -151,8 +225,17 @@ public sealed class ImportService(GuildDb db)
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(bytes));
         var name = Path.GetFileName(path);
         var (ops, skipped, warnings) = ExportParser.Parse(bytes, name, opt);
-        var res = db.Import(name, ops, skipped, warnings);
-        db.RecordImport(name, hash, opt.GuildId, res.RowsRead, res.RowsInserted);
-        return res;
+        if (db.WasImported(hash, opt.GuildId)) return db.Import(name, ops, skipped, warnings);     // byte-identical file seen before: a no-op, and not recorded again
+        var id = db.BeginImport(name, hash, opt.GuildId);
+        try
+        {
+            var res = db.Import(name, ops, skipped, warnings, id);
+            db.FinishImport(id, res.RowsRead, res.RowsInserted);
+            return res;
+        }
+        catch { db.UndoImport(id); throw; }
     }
+
+    /// <summary>True when this exact file was imported before (and not undone).</summary>
+    public bool WasImported(byte[] bytes, string guild) => db.WasImported(Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(bytes)), guild);
 }

@@ -93,6 +93,21 @@ public class UpdateTests : IDisposable
     public void Parses_tags(string tag, bool ok) => Assert.Equal(ok, UpdateService.TryParseVersion(tag, out _));
 
     [Fact]
+    public void Updater_only_ever_takes_the_program_files_never_data_csvs()
+    {
+        // data comes only from files the device owner supplies: a release that also carries CSVs must not make the updater touch them
+        const string json = """
+            {"tag_name":"v1.1.0","html_url":"https://github.com/x/y/releases/tag/v1.1.0","assets":[
+              {"name":"guild-export.csv","browser_download_url":"https://github.com/x/y/releases/download/v1.1.0/guild-export.csv","size":10},
+              {"name":"GuildStash.exe","browser_download_url":"https://github.com/x/y/releases/download/v1.1.0/GuildStash.exe","size":99},
+              {"name":"GuildStash.exe.sha256","browser_download_url":"https://github.com/x/y/releases/download/v1.1.0/GuildStash.exe.sha256","size":9}]}
+            """;
+        var info = UpdateService.ParseRelease(json)!;
+        Assert.EndsWith("/GuildStash.exe", info.ExeUrl); Assert.EndsWith("/GuildStash.exe.sha256", info.HashUrl);
+        Assert.DoesNotContain(".csv", info.ExeUrl + info.HashUrl);
+    }
+
+    [Fact]
     public void Parses_release_and_rejects_untrusted_asset_hosts()
     {
         var info = UpdateService.ParseRelease(Release("v1.1.0"))!;

@@ -12,7 +12,8 @@ using Microsoft.Win32;
 namespace GuildStash.App;
 
 public sealed record HistRow(GuildOp Op, string Time, string Account, string Stash, string Item, string Qty, string Action,
-    string X, string Y, string Origin, string Reviewed, string Note, long UnitsNum, string Kind);
+    string X, string Y, string Origin, string Reviewed, string Note, long UnitsNum, string Kind, string SourceTip);
+public sealed record ImportRow(long Id, string When, string File, int Rows, int Inserted, string State, bool Undoable);
 public sealed record MemberRow(MemberStats S, string Account, long AddUnits, long RemoveUnits, long Balance, string Last, DateTime LastSort);
 public sealed record AlertRow(Alert A, string Kind, string Account, string Description, string When, string Reviewed, string Note);
 public sealed record RankRow(int Place, string Player, string Score);
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
     private List<Alert> _alerts = [];
     private Dictionary<string, Review> _reviews = [];
     private string _lastReportText = "", _lastCsv = "";
+    private readonly HashSet<string> _declinedFolders = [];      // folders the admin refused to auto-import from, for this session
     private readonly System.Windows.Threading.DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private DateTime? _snoozeUntil;
 
@@ -183,14 +185,16 @@ public partial class MainWindow : Window
     // ---------- header actions ----------
     private void OnOpenSite(object s, RoutedEventArgs e)
     {
-        if (Guild.Length == 0 || !Guild.All(char.IsDigit))
-        {
-            Status.Text = Loc.T("Najpierw wpisz poprawne ID gildii w Ustawieniach.");
-            if (EmptyPanel.Visibility == Visibility.Visible) EmptyGuildBox.Focus(); else { Tabs.SelectedIndex = 4; GuildBox.Focus(); }
-            return;
-        }
+        if (!HasGuildId()) return;
         Process.Start(new ProcessStartInfo($"https://www.pathofexile.com/guild/profile/{Guild}/stash-history") { UseShellExecute = true });
         Status.Text = Loc.T("Otwarto stronę historii. Wybierz zakres dat, kliknij „Download CSV”, potem przeciągnij plik tutaj.");
+    }
+    private bool HasGuildId()
+    {
+        if (Guild.Length > 0 && Guild.All(char.IsDigit)) return true;
+        Status.Text = Loc.T("Najpierw wpisz poprawne ID gildii w Ustawieniach.");
+        if (EmptyPanel.Visibility == Visibility.Visible) EmptyGuildBox.Focus(); else { Tabs.SelectedIndex = 4; GuildBox.Focus(); }
+        return false;
     }
     private void OnOpenDataFolder(object s, RoutedEventArgs e) { Directory.CreateDirectory(_dir); Process.Start(new ProcessStartInfo(_dir) { UseShellExecute = true }); }
     private void OnAlertsCard(object s, MouseButtonEventArgs e) => Tabs.SelectedIndex = 3;
@@ -213,6 +217,7 @@ public partial class MainWindow : Window
 
     private bool ImportFiles(IEnumerable<string> files, bool silent, bool scan = false)
     {
+        if (!HasGuildId()) return false;      // data is stored per guild: never import into an unnamed bucket
         var msgs = new List<string>(); var errors = new List<string>(); int added = 0, dup = 0;
         var opt = new ImportOptions(Guild, SelectedLeague, TimeSpan.FromHours(_cfg.AssumedUtcOffsetHours));
         foreach (var f in files)
@@ -244,7 +249,7 @@ public partial class MainWindow : Window
         if (!Directory.Exists(dir)) { if (!silent) Status.Text = Loc.T("Folder nie istnieje: ") + dir; return; }
         if (silent && !_cfg.WatchEnabled) return;
         var files = new DirectoryInfo(dir).EnumerateFiles("*.csv").Where(f => f.LastWriteTime > DateTime.Now.AddDays(-45)).OrderBy(f => f.LastWriteTime).Select(f => f.FullName).ToList();
-        var any = false; foreach (var f in files) any |= ImportFiles([f], silent: true, scan: true);
+        var any = false; foreach (var f in files) any |= AutoImportOne(f, scan: true);
         if (!any && !silent) Status.Text = files.Count == 0 ? Loc.F("W folderze {0} nie ma plików CSV.", dir) : Loc.T("Odświeżono – nic nowego do wczytania.");
     }
     private void OnRefreshFolder(object s, RoutedEventArgs e) => ScanFolder(silent: false);
@@ -285,7 +290,49 @@ public partial class MainWindow : Window
             await Task.Delay(500);
             try { using var _ = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None); break; } catch (IOException) { }
         }
-        try { ImportFiles([path], silent: true); } catch (Exception ex) { Status.Text = Loc.T("Auto-import: ") + ex.Message; }
+        try { AutoImportOne(path, scan: false); } catch (Exception ex) { Status.Text = Loc.T("Auto-import: ") + ex.Message; }
+    }
+
+    /// <summary>
+    /// The only door for files nobody handed to the program: it must be a genuine GGG stash-history export that was not imported
+    /// before, and the folder must have been confirmed by the admin once. Anything else is ignored silently.
+    /// </summary>
+    private bool AutoImportOne(string path, bool scan)
+    {
+        if (Guild.Length == 0) return false;
+        byte[] bytes; try { bytes = File.ReadAllBytes(path); } catch (IOException) { return false; }
+        var chk = ExportParser.Check(bytes);
+        if (!chk.Ok || _import.WasImported(bytes, Guild)) return false;
+        var folder = GuildSettings.NormalizeFolder(Path.GetDirectoryName(path)!);
+        if (!_cfg.IsTrusted(folder))
+        {
+            if (_declinedFolders.Contains(folder)) return false;
+            string D(DateTime? d) => d is { } t ? TimeZoneInfo.ConvertTimeFromUtc(t, _tz).ToString("yyyy-MM-dd HH:mm") : "?";
+            var ask = MessageBox.Show(Loc.F("W folderze {0} znaleziono plik „{1}”, który wygląda na eksport historii stasha gildii ({2} wpisów, {3} – {4}, liga: {5}).\n\nZaimportować go?\n„Tak” – zaimportuje plik i zaufa temu folderowi: kolejne pliki w formacie eksportu GGG z tego folderu będą wczytywane automatycznie.\n„Nie” – pominie plik.",
+                Path.GetDirectoryName(path), Path.GetFileName(path), chk.Rows, D(chk.FirstUtc), D(chk.LastUtc), string.Join(", ", chk.Leagues)), AppInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (ask != MessageBoxResult.Yes) { _declinedFolders.Add(folder); return false; }
+            _cfg.Trust(folder); _cfg.Save(_dir);
+        }
+        return ImportFiles([path], silent: true, scan: scan);
+    }
+
+    // ---------- import history / undo ----------
+    private void RefreshImports()
+    {
+        var rows = _db.Imports(Guild).Select(i => new ImportRow(i.Id, TimeZoneInfo.ConvertTimeFromUtc(i.AtUtc, _tz).ToString("yyyy-MM-dd HH:mm"), i.File, i.Rows, i.Inserted,
+            i.Undoable ? "" : Loc.T("starszy import – nie można cofnąć"), i.Undoable)).ToList();
+        ImportGrid.ItemsSource = rows;
+    }
+
+    private void OnUndoImport(object s, RoutedEventArgs e)
+    {
+        if (ImportGrid.SelectedItem is not ImportRow r) { Status.Text = Loc.T("Zaznacz import na liście."); return; }
+        if (!r.Undoable) { Status.Text = Loc.T("Ten import pochodzi ze starszej wersji programu i nie można go cofnąć."); return; }
+        if (MessageBox.Show(Loc.F("Cofnąć import „{0}”? Zostanie usuniętych {1} operacji dodanych przez ten plik (razem z ich notatkami). Tej czynności nie można cofnąć – plik możesz zaimportować ponownie.", r.File, r.Inserted),
+                AppInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        var removed = _db.UndoImport(r.Id);
+        _cfg.League = null; ReloadLeagues(); Refresh();
+        Status.Text = Loc.F("Cofnięto import „{0}”: usunięto {1} operacji.", r.File, removed);
     }
 
     // ---------- refresh ----------
@@ -334,7 +381,7 @@ public partial class MainWindow : Window
         _loading = was;
 
         RefreshHistory(); RefreshAlerts(); RefreshSummary(); OnRankChanged(null, null!);
-        UpdateFreshness(all);
+        UpdateFreshness(all); RefreshImports();
     }
 
     // ---------- daily update: freshness, end-of-day reminder, automatic daily report ----------
@@ -436,7 +483,7 @@ public partial class MainWindow : Window
             var o = v.Op; _reviews.TryGetValue(o.Key, out var rv);
             var qty = o.Quantity == null ? (o.Action == OpAction.Modified ? "?" : "(1)") : (o.QuantityApprox ? "~" : "") + o.Quantity;
             return new HistRow(o, Local(o.TimeUtc, o.HasExactTime), o.Account, o.Stash, o.Item, qty, ActionLabel(o.Action), o.X?.ToString() ?? "", o.Y?.ToString() ?? "",
-                OriginText(v), rv?.Reviewed == true ? "✔" : "", rv?.Note ?? "", v.Units, ActionKind(o.Action));
+                OriginText(v), rv?.Reviewed == true ? "✔" : "", rv?.Note ?? "", v.Units, ActionKind(o.Action), Loc.F("Źródło: plik {0}", o.SourceFile));
         }).ToList();
         HistGrid.ItemsSource = rows;
         HistCount.Text = _keyFilter != null ? Loc.F("Pokazano {0} operacji wskazanych przez alert (kliknij „Wyczyść filtry”)", rows.Count) : Loc.F("Pokazano {0} z {1} operacji", rows.Count, _ranged.Count);
