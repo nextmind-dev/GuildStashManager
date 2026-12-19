@@ -15,7 +15,7 @@
     <UseWPF>true</UseWPF>
 
     <!-- release identity: bump Version for every release (the updater compares it with the GitHub tag) -->
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>Guild Stash Manager</Product>
     <Company>HelpersOfExile</Company>
     <Copyright>Copyright (c) 2026 HelpersOfExile</Copyright>
